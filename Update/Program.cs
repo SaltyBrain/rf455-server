@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Collections.Generic;
+using System.Linq;
 using System.Web.Script.Serialization;
 using System.ComponentModel;
 using System.Windows.Forms;
@@ -14,8 +15,8 @@ using System.Reflection;
 [assembly: AssemblyDescription("RF Online 4.55 server installer and incremental updater")]
 [assembly: AssemblyCompany("SaltyBrain")]
 [assembly: AssemblyProduct("RF455 Server Update")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
 
 internal static partial class Program
 {
@@ -52,7 +53,7 @@ internal static partial class Program
         }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new Installer());
+        Application.Run(new Installer(Path.GetDirectoryName(Application.ExecutablePath)));
         return 0;
     }
 
@@ -79,7 +80,7 @@ internal static partial class Program
     private static HttpWebRequest Request(string url)
     {
         var r = (HttpWebRequest)WebRequest.Create(url);
-        r.UserAgent = "RF455-Update/2.1";
+        r.UserAgent = "RF455-Update/2.2";
         r.Accept = "application/vnd.github+json, application/octet-stream, */*";
         r.Timeout = 60000;
         r.ReadWriteTimeout = 60000;
@@ -129,12 +130,7 @@ internal static partial class Program
 
     private static void InstallCore(string target, string source, Action<string, int> report)
     {
-        string parent = Path.GetDirectoryName(target);
-        bool existing = Directory.Exists(target) && Directory.GetFileSystemEntries(target).Length != 0;
-        if (existing && !File.Exists(Path.Combine(target, "GoMMO_Manager.exe")) &&
-            !File.Exists(Path.Combine(target, "Start_RF455.cmd")) && !File.Exists(Path.Combine(target, ReceiptName)))
-            throw new IOException("Выберите папку установленного RF455 или пустую папку для установки.");
-        Directory.CreateDirectory(parent);
+        Directory.CreateDirectory(target);
         report("Получение информации о выпуске...", 0);
         Descriptor descriptor;
         string archiveSource;
@@ -162,12 +158,15 @@ internal static partial class Program
         if (descriptor == null || descriptor.archive != ArchiveName || descriptor.size <= 0 || !ValidHash(descriptor.sha256))
             throw new InvalidDataException("Некорректный манифест выпуска.");
         var manifest = LoadManifest(descriptor, manifestSource, manifestDigest);
+        bool existing = File.Exists(Path.Combine(target, ReceiptName)) ||
+            File.Exists(Path.Combine(target, "db", "gommo_accounts.db")) ||
+            manifest.files.Any(entry => File.Exists(SafePath(target, entry.path)));
         if (existing)
         {
             UpdateExisting(target, manifest, archiveSource, report);
             return;
         }
-        string stage = Path.Combine(parent, ".rf455-install-" + Guid.NewGuid().ToString("N"));
+        string stage = Path.Combine(target, ".rf455-install-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         try
         {
@@ -191,16 +190,44 @@ internal static partial class Program
             string content = Path.Combine(stage, "server");
             Directory.CreateDirectory(content);
             Extract(downloaded, content, report);
-            foreach (string required in new[] {"GoMMO_Manager.exe", "Start_RF455.cmd", "client\\manifest.txt", "Launcher\\rflauncher.exe", "PatchData\\initial-world.db", "db\\gamedata_rf455.db"})
-                if (!File.Exists(Path.Combine(content, required))) throw new InvalidDataException("В пакете отсутствует " + required);
-            WriteReceipt(content, manifest);
-            if (Directory.Exists(target)) Directory.Delete(target, false);
-            Directory.Move(content, target);
+            InstallExtractedFiles(target, content, manifest, report);
             report("Установка завершена. Запустите Start_Server.exe.", 100);
         }
         finally
         {
             if (Directory.Exists(stage)) Directory.Delete(stage, true);
+        }
+    }
+
+    private static void InstallExtractedFiles(string target, string content, ServerManifest manifest, Action<string, int> report)
+    {
+        report("Проверка распакованных файлов...", 95);
+        foreach (var entry in manifest.files)
+        {
+            string source = SafePath(content, entry.path);
+            if (!File.Exists(source) || new FileInfo(source).Length != entry.size || !SameHash(HashFile(source), entry.sha256))
+                throw new InvalidDataException("Ошибка проверки файла из архива: " + entry.path);
+            string destination = SafePath(target, entry.path);
+            if (File.Exists(destination) || Directory.Exists(destination))
+                throw new IOException("Во время загрузки в папке появился файл с таким именем: " + entry.path + ". Повторите проверку.");
+        }
+        CheckStopped(target);
+        var installed = new List<string>();
+        try
+        {
+            foreach (var entry in manifest.files.OrderBy(entry => Paths.Equals(entry.path, "client/manifest.txt") ? 1 : 0))
+            {
+                string destination = SafePath(target, entry.path);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                File.Move(SafePath(content, entry.path), destination);
+                installed.Add(destination);
+            }
+            WriteReceipt(target, manifest);
+        }
+        catch
+        {
+            foreach (string path in installed.AsEnumerable().Reverse()) File.Delete(path);
+            throw;
         }
     }
 
@@ -253,15 +280,15 @@ internal static partial class Program
 
 internal sealed class Installer : Form
 {
-    private readonly TextBox folder;
-    private readonly Button browse;
+    private readonly string target;
     private readonly Button install;
     private readonly ProgressBar progress;
     private readonly Label status;
     private readonly BackgroundWorker worker = new BackgroundWorker();
 
-    public Installer()
+    public Installer(string folder)
     {
+        target = folder;
         Text = "RF Online 4.55 — установка и обновление сервера";
         Font = new Font("Segoe UI", 10);
         ClientSize = new Size(600, 240);
@@ -270,23 +297,35 @@ internal sealed class Installer : Form
         StartPosition = FormStartPosition.CenterScreen;
         var heading = new Label { Text = "RF Online 4.55 | Dragonborn", Font = new Font(Font, FontStyle.Bold), Location = new Point(20, 20), AutoSize = true };
         var label = new Label { Text = "Папка сервера", Location = new Point(20, 62), AutoSize = true };
-        folder = new TextBox { Location = new Point(20, 89), Width = 455, Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "RF455-Server") };
-        browse = new Button { Location = new Point(485, 87), Size = new Size(95, 29), Text = "Обзор..." };
+        var folderPath = new TextBox { Location = new Point(20, 89), Width = 560, ReadOnly = true, Text = target };
         progress = new ProgressBar { Location = new Point(20, 137), Size = new Size(560, 20) };
-        status = new Label { Location = new Point(20, 168), Size = new Size(560, 24), Text = "Готово к загрузке с GitHub" };
-        install = new Button { Location = new Point(402, 197), Size = new Size(178, 30), Text = "Установить / обновить" };
-        Controls.AddRange(new Control[] { heading, label, folder, browse, progress, status, install });
-        browse.Click += delegate { using (var dialog = new FolderBrowserDialog()) if (dialog.ShowDialog(this) == DialogResult.OK) folder.Text = dialog.SelectedPath; };
+        status = new Label { Location = new Point(20, 168), Size = new Size(560, 24), Text = "Проверка файлов в этой папке..." };
+        install = new Button { Location = new Point(402, 197), Size = new Size(178, 30), Text = "Проверить снова", Enabled = false };
+        Controls.AddRange(new Control[] { heading, label, folderPath, progress, status, install });
         worker.WorkerReportsProgress = true;
-        worker.DoWork += delegate(object sender, DoWorkEventArgs e) { Program.Install((string)e.Argument, Program.ReleaseApi, (s, n) => worker.ReportProgress(n, s)); };
+        worker.DoWork += delegate { Program.Install(target, Program.ReleaseApi, (s, n) => worker.ReportProgress(n, s)); };
         worker.ProgressChanged += delegate(object sender, ProgressChangedEventArgs e) { progress.Value = e.ProgressPercentage; status.Text = (string)e.UserState; };
         worker.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs e)
         {
-            install.Enabled = browse.Enabled = folder.Enabled = true;
-            if (e.Error != null) { status.Text = "Установка прервана"; MessageBox.Show(this, e.Error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }
-            else MessageBox.Show(this, status.Text + "\nЗапустите Start_Server.exe в выбранной папке. Файлы лаунчера находятся в Launcher.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            install.Enabled = true;
+            if (e.Error != null)
+            {
+                status.Text = "Проверка прервана";
+                string message = e.Error.Message;
+                if (e.Error is WebException) message = "Не удалось проверить обновления на GitHub. Проверьте подключение к интернету.\n\n" + message;
+                MessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         };
-        install.Click += delegate { folder.Enabled = browse.Enabled = install.Enabled = false; worker.RunWorkerAsync(folder.Text); };
+        install.Click += delegate { BeginCheck(); };
+        Shown += delegate { BeginCheck(); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) { if (worker.IsBusy) { e.Cancel = true; MessageBox.Show(this, "Дождитесь завершения загрузки и распаковки."); } };
+    }
+
+    private void BeginCheck()
+    {
+        install.Enabled = false;
+        progress.Value = 0;
+        status.Text = "Проверка файлов в этой папке...";
+        worker.RunWorkerAsync();
     }
 }

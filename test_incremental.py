@@ -1,4 +1,4 @@
-﻿import json, hashlib, subprocess, zipfile, pathlib, sys, tempfile
+﻿import json, hashlib, subprocess, zipfile, pathlib, sys, tempfile, shutil
 ROOT=pathlib.Path('RF455_Release').resolve()
 sys.path.insert(0,str(ROOT)); from server_manifest import write_manifest
 scratch=tempfile.TemporaryDirectory(dir=ROOT,prefix='update-test-'); TEST=pathlib.Path(scratch.name)
@@ -12,12 +12,23 @@ def release(dir, files, version):
   for n,b in files.items():z.writestr(n,b)
  d={'archive':archive.name,'version':version,'size':archive.stat().st_size,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest()}; (folder/'release.json').write_text(json.dumps(d),'utf8')
  write_manifest(archive,d,folder/'server-manifest.json');return folder/'release.json'
-def run(target, source, success=True):
- p=subprocess.run([str(exe),'--install',str(target),'--release',str(source)],capture_output=True,encoding='utf-8',errors='replace')
+def run(target, source, success=True, executable=None):
+ p=subprocess.run([str(executable or exe),'--install',str(target),'--release',str(source)],capture_output=True,encoding='utf-8',errors='replace')
  print('exit',p.returncode,repr(p.stdout[-180:]),repr(p.stderr[-180:]),flush=True)
  assert (p.returncode==0)==success
  return p
-initial=release('one',files,'v1'); target=TEST/'install';run(target,initial)
+initial=release('one',files,'v1')
+target=TEST/'install';target.mkdir();local_updater=target/'Update.exe';shutil.copyfile(exe,local_updater)
+(target/'unrelated.txt').write_bytes(b'user file')
+original_updater=local_updater.read_bytes()
+run(target,initial,executable=local_updater)
+assert local_updater.read_bytes()==original_updater and (target/'unrelated.txt').read_bytes()==b'user file'
+partial=TEST/'partial';partial.mkdir();(partial/'scripts').mkdir();present=partial/'scripts/one.lua';present.write_bytes(b'one');timestamp=present.stat().st_mtime_ns
+run(partial,initial);assert present.stat().st_mtime_ns==timestamp and (partial/'GoMMO_Manager.exe').exists()
+assert '0 файлов (0 байт)' in run(partial,initial).stdout
+accounts=TEST/'accounts';(accounts/'db').mkdir(parents=True);(accounts/'db/gommo_accounts.db').write_bytes(b'accounts')
+run(accounts,initial);assert (accounts/'db/gommo_accounts.db').read_bytes()==b'accounts' and not (accounts/'db/gommo_rf455.db').exists()
+
 assert (target/'scripts/one.lua').read_bytes()==b'one'
 assert (target/'.rf455-server-manifest.json').exists()
 assert (target/'Update.exe').exists() and (target/'Start_Server.exe').read_bytes()==(ROOT/'Start_Server.exe').read_bytes()
@@ -33,6 +44,6 @@ count=len(list((target/'backups').iterdir()));assert "0 файлов (0 байт
 (target/'scripts/one.lua').write_bytes(b'bad');run(target,second);assert (target/'scripts/one.lua').read_bytes()==b'two'
 (target/'client/asset.bin').unlink();run(target,second);assert (target/'client/asset.bin').read_bytes()==b'original asset'
 third=dict(new); third['scripts/one.lua']=b'three';third['scripts/new.lua']=b'different';bad=release('three',third,'v3'); manifest=bad.parent/'server-manifest.json';value=json.loads(manifest.read_text());next(x for x in value['files'] if x['path']=='scripts/new.lua')['sha256']='0'*64;manifest.write_text(json.dumps(value));run(target,bad,False);assert (target/'scripts/one.lua').read_bytes()==b'two' and (target/'scripts/new.lua').read_bytes()==b'new'
-print('PASS: fresh, no-change, changed/add/removed, location of backups, protected data, repair, bad SHA rollback',flush=True)
+print('PASS: install beside updater, partial installation, existing accounts, no-change, changed/add/removed, backups, protected data, repair, bad SHA rollback',flush=True)
 
 scratch.cleanup()

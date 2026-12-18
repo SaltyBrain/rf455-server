@@ -260,7 +260,7 @@ internal static partial class Program
         long total = changed.Sum(entry => entry.compressed_size);
         long transferred = 0;
         report(String.Format("Изменений: {0}. К загрузке: {1:N0} КБ", changed.Count, total / 1024.0), 15);
-        string stage = Path.Combine(Path.GetDirectoryName(target), ".rf455-update-" + Guid.NewGuid().ToString("N"));
+        string stage = Path.Combine(target, ".rf455-update-" + Guid.NewGuid().ToString("N"));
         string backupRoot = Path.Combine(target, "backups", "update-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         var applied = new List<AppliedChange>();
         Directory.CreateDirectory(stage);
