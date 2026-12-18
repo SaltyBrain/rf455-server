@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -8,12 +8,20 @@ using System.Web.Script.Serialization;
 using System.ComponentModel;
 using System.Windows.Forms;
 using System.Drawing;
+using System.Reflection;
 
-internal static class Program
+[assembly: AssemblyTitle("RF455 Update")]
+[assembly: AssemblyDescription("RF Online 4.55 server installer and incremental updater")]
+[assembly: AssemblyCompany("SaltyBrain")]
+[assembly: AssemblyProduct("RF455 Server Update")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
+
+internal static partial class Program
 {
     public const string ReleaseApi = "https://api.github.com/repos/SaltyBrain/rf455-server/releases/latest";
     private const string ArchiveName = "RF455-Server.zip";
-    private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+    private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
 
     [STAThread]
     public static int Main(string[] args)
@@ -21,6 +29,8 @@ internal static class Program
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         if (args.Length != 0)
         {
+            try { Console.OutputEncoding = new System.Text.UTF8Encoding(false); }
+            catch (IOException) { }
             try
             {
                 if (args.Length != 2 && args.Length != 4 || args[0] != "--install" || args.Length == 4 && args[2] != "--release")
@@ -41,6 +51,7 @@ internal static class Program
         public string Name { get; set; }
         public string browser_download_url { get; set; }
         public long size { get; set; }
+        public string digest { get; set; }
     }
     private sealed class Release
     {
@@ -58,7 +69,7 @@ internal static class Program
     private static HttpWebRequest Request(string url)
     {
         var r = (HttpWebRequest)WebRequest.Create(url);
-        r.UserAgent = "RF455-Update/1.0";
+        r.UserAgent = "RF455-Update/2.0";
         r.Accept = "application/vnd.github+json, application/octet-stream, */*";
         r.Timeout = 60000;
         r.ReadWriteTimeout = 60000;
@@ -88,12 +99,32 @@ internal static class Program
         string target = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         string parent = Path.GetDirectoryName(target);
         if (String.IsNullOrEmpty(parent)) throw new IOException("Выберите отдельную папку для установки сервера.");
-        if (File.Exists(target) || Directory.Exists(target) && Directory.GetFileSystemEntries(target).Length != 0)
-            throw new IOException("Выберите пустую папку. Так сохранятся данные существующего сервера.");
+        if (File.Exists(target)) throw new IOException("Выберите папку сервера.");
+        string lockName = "Local\\RF455Update-" + HashBytes(System.Text.Encoding.UTF8.GetBytes(target.ToUpperInvariant()));
+        using (var mutex = new System.Threading.Mutex(false, lockName))
+        {
+            bool acquired;
+            try { acquired = mutex.WaitOne(0); }
+            catch (System.Threading.AbandonedMutexException) { acquired = true; }
+            if (!acquired) throw new IOException("Обновление этой папки уже выполняется.");
+            try { InstallCore(target, source, report); }
+            finally { mutex.ReleaseMutex(); }
+        }
+    }
+
+    private static void InstallCore(string target, string source, Action<string, int> report)
+    {
+        string parent = Path.GetDirectoryName(target);
+        bool existing = Directory.Exists(target) && Directory.GetFileSystemEntries(target).Length != 0;
+        if (existing && !File.Exists(Path.Combine(target, "GoMMO_Manager.exe")) &&
+            !File.Exists(Path.Combine(target, "Start_RF455.cmd")) && !File.Exists(Path.Combine(target, ReceiptName)))
+            throw new IOException("Выберите папку установленного RF455 или пустую папку для установки.");
         Directory.CreateDirectory(parent);
         report("Получение информации о выпуске...", 0);
         Descriptor descriptor;
         string archiveSource;
+        string manifestSource;
+        string manifestDigest = null;
         if (String.Equals(source, ReleaseApi, StringComparison.Ordinal))
         {
             var release = Json.Deserialize<Release>(ReadText(source));
@@ -102,15 +133,25 @@ internal static class Program
             descriptor = Json.Deserialize<Descriptor>(ReadText(info.browser_download_url));
             if (archive.size != descriptor.size) throw new InvalidDataException("Размер пакета в GitHub не совпадает с манифестом.");
             archiveSource = archive.browser_download_url;
+            Asset index = FindAsset(release, ManifestName);
+            manifestSource = index.browser_download_url;
+            manifestDigest = index.digest;
         }
         else
         {
             source = Path.GetFullPath(source);
             descriptor = Json.Deserialize<Descriptor>(File.ReadAllText(source));
             archiveSource = Path.Combine(Path.GetDirectoryName(source), ArchiveName);
+            manifestSource = Path.Combine(Path.GetDirectoryName(source), ManifestName);
         }
-        if (descriptor.archive != ArchiveName || descriptor.size <= 0 || descriptor.sha256 == null || descriptor.sha256.Length != 64)
+        if (descriptor == null || descriptor.archive != ArchiveName || descriptor.size <= 0 || !ValidHash(descriptor.sha256))
             throw new InvalidDataException("Некорректный манифест выпуска.");
+        var manifest = LoadManifest(descriptor, manifestSource, manifestDigest);
+        if (existing)
+        {
+            UpdateExisting(target, manifest, archiveSource, report);
+            return;
+        }
         string stage = Path.Combine(parent, ".rf455-install-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         try
@@ -137,6 +178,7 @@ internal static class Program
             Extract(downloaded, content, report);
             foreach (string required in new[] {"GoMMO_Manager.exe", "Start_RF455.cmd", "client\\manifest.txt", "Launcher\\rflauncher.exe", "PatchData\\initial-world.db", "db\\gamedata_rf455.db"})
                 if (!File.Exists(Path.Combine(content, required))) throw new InvalidDataException("В пакете отсутствует " + required);
+            WriteReceipt(content, manifest);
             if (Directory.Exists(target)) Directory.Delete(target, false);
             Directory.Move(content, target);
             report("Установка завершена. Запустите Start_RF455.cmd.", 100);
@@ -205,19 +247,19 @@ internal sealed class Installer : Form
 
     public Installer()
     {
-        Text = "RF Online 4.55 — установка сервера";
+        Text = "RF Online 4.55 — установка и обновление сервера";
         Font = new Font("Segoe UI", 10);
         ClientSize = new Size(600, 240);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         var heading = new Label { Text = "RF Online 4.55 | Dragonborn", Font = new Font(Font, FontStyle.Bold), Location = new Point(20, 20), AutoSize = true };
-        var label = new Label { Text = "Папка нового сервера", Location = new Point(20, 62), AutoSize = true };
+        var label = new Label { Text = "Папка сервера", Location = new Point(20, 62), AutoSize = true };
         folder = new TextBox { Location = new Point(20, 89), Width = 455, Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "RF455-Server") };
         browse = new Button { Location = new Point(485, 87), Size = new Size(95, 29), Text = "Обзор..." };
         progress = new ProgressBar { Location = new Point(20, 137), Size = new Size(560, 20) };
         status = new Label { Location = new Point(20, 168), Size = new Size(560, 24), Text = "Готово к загрузке с GitHub" };
-        install = new Button { Location = new Point(402, 197), Size = new Size(178, 30), Text = "Скачать и установить" };
+        install = new Button { Location = new Point(402, 197), Size = new Size(178, 30), Text = "Установить / обновить" };
         Controls.AddRange(new Control[] { heading, label, folder, browse, progress, status, install });
         browse.Click += delegate { using (var dialog = new FolderBrowserDialog()) if (dialog.ShowDialog(this) == DialogResult.OK) folder.Text = dialog.SelectedPath; };
         worker.WorkerReportsProgress = true;
@@ -227,7 +269,7 @@ internal sealed class Installer : Form
         {
             install.Enabled = browse.Enabled = folder.Enabled = true;
             if (e.Error != null) { status.Text = "Установка прервана"; MessageBox.Show(this, e.Error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }
-            else MessageBox.Show(this, "Сервер установлен. Запустите Start_RF455.cmd в выбранной папке. Файлы лаунчера находятся в Launcher.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            else MessageBox.Show(this, status.Text + "\nЗапустите Start_RF455.cmd в выбранной папке. Файлы лаунчера находятся в Launcher.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         };
         install.Click += delegate { folder.Enabled = browse.Enabled = install.Enabled = false; worker.RunWorkerAsync(folder.Text); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) { if (worker.IsBusy) { e.Cancel = true; MessageBox.Show(this, "Дождитесь завершения загрузки и распаковки."); } };

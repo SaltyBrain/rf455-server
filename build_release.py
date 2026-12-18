@@ -1,5 +1,6 @@
-from pathlib import Path
-import hashlib, json, shutil, sqlite3, subprocess, zipfile
+﻿from pathlib import Path
+import argparse, hashlib, json, shutil, sqlite3, subprocess, zipfile
+from server_manifest import write_manifest
 
 ROOT = Path(__file__).resolve().parent
 SOURCE = Path(r'C:\Server455\rf455-v0.6.0')
@@ -24,7 +25,7 @@ def sha256(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def build():
+def build(version):
     if SERVER.exists():
         raise SystemExit('Server staging already exists. Use a fresh release folder.')
     SERVER.mkdir()
@@ -76,9 +77,11 @@ def build():
     with zipfile.ZipFile(archive) as z:
         assert z.testzip() is None
         assert len(z.infolist()) == len(files)
-    release = {'version': 'v0.6.0-mod.1', 'archive': archive.name, 'size': archive.stat().st_size, 'sha256': sha256(archive),
+    release = {'version': version, 'archive': archive.name, 'size': archive.stat().st_size, 'sha256': sha256(archive),
                'client_files': len(entries), 'client_bytes': sum(size for _, size in entries.values())}
     (DIST / 'release.json').write_text(json.dumps(release, indent=2) + '\n', 'utf-8')
+    write_manifest(archive, release, DIST / 'server-manifest.json')
+    shutil.copyfile(DIST / 'server-manifest.json', ROOT / 'server-manifest.json')
     shutil.copyfile(DIST / 'release.json', ROOT / 'release.json')
     shutil.copyfile(ROOT / 'Update.exe', DIST / 'Update.exe')
     shutil.copyfile(manifest, ROOT / 'client-manifest.txt')
@@ -86,5 +89,7 @@ def build():
 
 
 if __name__ == '__main__':
-    build()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--version", required=True, help="GitHub release tag, e.g. v0.6.0-mod.2")
+    build(parser.parse_args().version)
 

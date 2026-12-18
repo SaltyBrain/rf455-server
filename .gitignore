@@ -1,4 +1,4 @@
-/server/
+﻿/server/
 /dist/
 /Update.exe
 /smoke-server/
@@ -11,3 +11,7 @@
 **/gommo_accounts.db
 **/admin-token
 **/install-id
+
+/update-test*/
+/.rf455-install-*/
+/.rf455-update-*/
