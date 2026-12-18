@@ -1,8 +1,8 @@
 {
-  "version": "v0.6.0-mod.1",
+  "version": "v0.6.0-mod.2",
   "archive": "RF455-Server.zip",
-  "size": 532666388,
-  "sha256": "43996b906b68cdd6273e32b39f5801744af3bba4bb6d6654aeb3e35780ea0f10",
+  "size": 532666494,
+  "sha256": "850a22d955de1ae240e01e30d7b65597e727dab45d226834bb2b169912ea8b9e",
   "client_files": 2182,
   "client_bytes": 1218093862
 }
