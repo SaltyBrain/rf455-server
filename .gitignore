@@ -1,0 +1,13 @@
+/server/
+/dist/
+/Update.exe
+/smoke-server/
+/smoke-install/
+**/backups/
+**/backup/
+**/hotbackup/
+**/logs/
+**/__pycache__/
+**/gommo_accounts.db
+**/admin-token
+**/install-id
