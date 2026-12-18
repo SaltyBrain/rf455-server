@@ -14,8 +14,8 @@ using System.Reflection;
 [assembly: AssemblyDescription("RF Online 4.55 server installer and incremental updater")]
 [assembly: AssemblyCompany("SaltyBrain")]
 [assembly: AssemblyProduct("RF455 Server Update")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 
 internal static partial class Program
 {
@@ -27,6 +27,16 @@ internal static partial class Program
     public static int Main(string[] args)
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        if (args.Length == 2 && args[0] == "--start-server")
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using (var window = new StartupWindow(args[1]))
+            {
+                Application.Run(window);
+                return window.Result;
+            }
+        }
         if (args.Length != 0)
         {
             try { Console.OutputEncoding = new System.Text.UTF8Encoding(false); }
@@ -69,7 +79,7 @@ internal static partial class Program
     private static HttpWebRequest Request(string url)
     {
         var r = (HttpWebRequest)WebRequest.Create(url);
-        r.UserAgent = "RF455-Update/2.0";
+        r.UserAgent = "RF455-Update/2.1";
         r.Accept = "application/vnd.github+json, application/octet-stream, */*";
         r.Timeout = 60000;
         r.ReadWriteTimeout = 60000;
@@ -94,7 +104,7 @@ internal static partial class Program
         throw new InvalidDataException("В GitHub Release отсутствует " + name);
     }
 
-    public static void Install(string folder, string source, Action<string, int> report)
+    public static void Install(string folder, string source, Action<string, int> report, bool startServer = false)
     {
         string target = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         string parent = Path.GetDirectoryName(target);
@@ -107,7 +117,12 @@ internal static partial class Program
             try { acquired = mutex.WaitOne(0); }
             catch (System.Threading.AbandonedMutexException) { acquired = true; }
             if (!acquired) throw new IOException("Обновление этой папки уже выполняется.");
-            try { InstallCore(target, source, report); }
+            try
+            {
+                InstallCore(target, source, report);
+                DeployTools(target);
+                if (startServer) PrepareAndStart(target, report);
+            }
             finally { mutex.ReleaseMutex(); }
         }
     }
@@ -181,7 +196,7 @@ internal static partial class Program
             WriteReceipt(content, manifest);
             if (Directory.Exists(target)) Directory.Delete(target, false);
             Directory.Move(content, target);
-            report("Установка завершена. Запустите Start_RF455.cmd.", 100);
+            report("Установка завершена. Запустите Start_Server.exe.", 100);
         }
         finally
         {
@@ -269,7 +284,7 @@ internal sealed class Installer : Form
         {
             install.Enabled = browse.Enabled = folder.Enabled = true;
             if (e.Error != null) { status.Text = "Установка прервана"; MessageBox.Show(this, e.Error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }
-            else MessageBox.Show(this, status.Text + "\nЗапустите Start_RF455.cmd в выбранной папке. Файлы лаунчера находятся в Launcher.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            else MessageBox.Show(this, status.Text + "\nЗапустите Start_Server.exe в выбранной папке. Файлы лаунчера находятся в Launcher.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         };
         install.Click += delegate { folder.Enabled = browse.Enabled = install.Enabled = false; worker.RunWorkerAsync(folder.Text); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) { if (worker.IsBusy) { e.Cancel = true; MessageBox.Show(this, "Дождитесь завершения загрузки и распаковки."); } };

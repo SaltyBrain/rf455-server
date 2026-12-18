@@ -4,7 +4,7 @@ sys.path.insert(0,str(ROOT)); from server_manifest import write_manifest
 scratch=tempfile.TemporaryDirectory(dir=ROOT,prefix='update-test-'); TEST=pathlib.Path(scratch.name)
 compiler=pathlib.Path(r'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')
 exe=TEST/'UpdateTest.exe'
-subprocess.run([str(compiler),'/nologo','/target:exe','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/out:'+str(exe),str(ROOT/'Update/Program.cs'),str(ROOT/'Update/Incremental.cs')],check=True)
+subprocess.run([str(compiler),'/nologo','/target:exe','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/out:'+str(exe),str(ROOT/'Update/Program.cs'),str(ROOT/'Update/Incremental.cs'),str(ROOT/'Update/Startup.cs'),'/resource:'+str(ROOT/'Start_Server.exe')+',RF455.StartServer.exe'],check=True)
 files={'GoMMO_Manager.exe':b'manager','Start_RF455.cmd':b'start','client/manifest.txt':b'original','Launcher/rflauncher.exe':b'launcher','PatchData/initial-world.db':b'template','db/gamedata_rf455.db':b'content','db/gommo_rf455.db':b'world','settings/settings.ini':b'default settings','Launcher/launcher.ini':b'default launcher','client/launcher.ini':b'default config','scripts/one.lua':b'one','scripts/remove.lua':b'delete','client/asset.bin':b'original asset'}
 def release(dir, files, version):
  folder=TEST/dir;folder.mkdir();archive=folder/'RF455-Server.zip'
@@ -20,6 +20,7 @@ def run(target, source, success=True):
 initial=release('one',files,'v1'); target=TEST/'install';run(target,initial)
 assert (target/'scripts/one.lua').read_bytes()==b'one'
 assert (target/'.rf455-server-manifest.json').exists()
+assert (target/'Update.exe').exists() and (target/'Start_Server.exe').read_bytes()==(ROOT/'Start_Server.exe').read_bytes()
 assert "0 файлов (0 байт)" in run(target,initial).stdout
 (target/'db/gommo_accounts.db').write_bytes(b'accounts');(target/'db/gommo_rf455.db').write_bytes(b'characters');(target/'db/gamedata_rf455.db').write_bytes(b'user edited content');(target/'settings/settings.ini').write_bytes(b'custom settings');(target/'Launcher/launcher.ini').write_bytes(b'custom host');(target/'client/launcher.ini').write_bytes(b'custom update url');(target/'backups').mkdir();(target/'backups/old.bak').write_bytes(b'old')
 new=dict(files);new['scripts/one.lua']=b'two';new['scripts/new.lua']=b'new';del new['scripts/remove.lua'];new['settings/settings.ini']=b'new default';new['db/gommo_rf455.db']=b'new template';new['Launcher/launcher.ini']=b'default new'

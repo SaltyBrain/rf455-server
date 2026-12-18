@@ -84,6 +84,7 @@ def build(version):
     shutil.copyfile(DIST / 'server-manifest.json', ROOT / 'server-manifest.json')
     shutil.copyfile(DIST / 'release.json', ROOT / 'release.json')
     shutil.copyfile(ROOT / 'Update.exe', DIST / 'Update.exe')
+    shutil.copyfile(ROOT / 'Start_Server.exe', DIST / 'Start_Server.exe')
     shutil.copyfile(manifest, ROOT / 'client-manifest.txt')
     print(release, flush=True)
 
