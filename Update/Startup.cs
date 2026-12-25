@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Diagnostics;
 using System.Net;
@@ -83,29 +83,17 @@ internal static partial class Program
     }
 }
 
-internal sealed class StartupWindow : Form
+internal sealed class StartupWindow : UpdateWindow
 {
     private readonly BackgroundWorker worker = new BackgroundWorker();
-    private readonly ProgressBar progress;
-    private readonly Label status;
     public int Result { get; private set; }
 
-    public StartupWindow(string folder)
+    public StartupWindow(string folder) : base(folder, true)
     {
         Result = 1;
-        Text = "RF455 — запуск сервера";
-        Font = new Font("Segoe UI", 10);
-        ClientSize = new Size(540, 142);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        StartPosition = FormStartPosition.CenterScreen;
-        var title = new Label { Text = "RF Online 4.55 | Dragonborn", Font = new Font(Font, FontStyle.Bold), Location = new Point(20, 19), AutoSize = true };
-        status = new Label { Text = "Проверка обновлений сервера...", Location = new Point(20, 54), Size = new Size(500, 48) };
-        progress = new ProgressBar { Location = new Point(20, 109), Size = new Size(500, 16) };
-        Controls.AddRange(new Control[] { title, status, progress });
         worker.WorkerReportsProgress = true;
-        worker.DoWork += delegate { Program.Install(folder, Program.ReleaseApi, (s, n) => worker.ReportProgress(n, s), true); };
-        worker.ProgressChanged += delegate(object sender, ProgressChangedEventArgs e) { progress.Value = e.ProgressPercentage; status.Text = (string)e.UserState; };
+        worker.DoWork += delegate { Program.Install(folder, Program.ReleaseApi, (s, n) => worker.ReportProgress(n, s), true, t => worker.ReportProgress(0, t)); };
+        worker.ProgressChanged += panel.ShowProgress;
         worker.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs e)
         {
             if (e.Error != null)

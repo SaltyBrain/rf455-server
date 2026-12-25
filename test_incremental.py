@@ -4,7 +4,7 @@ sys.path.insert(0,str(ROOT)); from server_manifest import write_manifest
 scratch=tempfile.TemporaryDirectory(dir=ROOT,prefix='update-test-'); TEST=pathlib.Path(scratch.name)
 compiler=pathlib.Path(r'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')
 exe=TEST/'UpdateTest.exe'
-subprocess.run([str(compiler),'/nologo','/target:exe','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/out:'+str(exe),str(ROOT/'Update/Program.cs'),str(ROOT/'Update/Incremental.cs'),str(ROOT/'Update/Startup.cs'),'/resource:'+str(ROOT/'Start_Server.exe')+',RF455.StartServer.exe'],check=True)
+subprocess.run([str(compiler),'/nologo','/target:exe','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/out:'+str(exe),str(ROOT/'Update/Program.cs'),str(ROOT/'Update/Incremental.cs'),str(ROOT/'Update/Startup.cs'),str(ROOT/'Update/Transfer.cs'),'/resource:'+str(ROOT/'Start_Server.exe')+',RF455.StartServer.exe'],check=True)
 files={'GoMMO_Manager.exe':b'manager','Start_RF455.cmd':b'start','client/manifest.txt':b'original','Launcher/rflauncher.exe':b'launcher','PatchData/initial-world.db':b'template','db/gamedata_rf455.db':b'content','db/gommo_rf455.db':b'world','settings/settings.ini':b'default settings','Launcher/launcher.ini':b'default launcher','client/launcher.ini':b'default config','scripts/one.lua':b'one','scripts/remove.lua':b'delete','client/asset.bin':b'original asset'}
 def release(dir, files, version):
  folder=TEST/dir;folder.mkdir();archive=folder/'RF455-Server.zip'

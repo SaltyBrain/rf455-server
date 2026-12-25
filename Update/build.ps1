@@ -18,6 +18,6 @@ function Sign-Tool($file) {
 & $compiler /nologo /target:winexe /optimize+ /platform:anycpu /reference:System.Windows.Forms.dll "/out:$launcher" (Join-Path $PSScriptRoot 'StartServer.cs')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Sign-Tool $launcher
-& $compiler /nologo /target:winexe /optimize+ /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/resource:$launcher,RF455.StartServer.exe" "/out:$out" (Join-Path $PSScriptRoot 'Program.cs') (Join-Path $PSScriptRoot 'Incremental.cs') (Join-Path $PSScriptRoot 'Startup.cs')
+& $compiler /nologo /target:winexe /optimize+ /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/resource:$launcher,RF455.StartServer.exe" "/out:$out" (Join-Path $PSScriptRoot 'Program.cs') (Join-Path $PSScriptRoot 'Incremental.cs') (Join-Path $PSScriptRoot 'Startup.cs') (Join-Path $PSScriptRoot 'Transfer.cs')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Sign-Tool $out

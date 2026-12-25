@@ -8,8 +8,8 @@ using System.Reflection;
 [assembly: AssemblyDescription("Check for server updates and open GoMMO Manager")]
 [assembly: AssemblyCompany("SaltyBrain")]
 [assembly: AssemblyProduct("RF455 Server Update")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 internal static class StartServer
 {

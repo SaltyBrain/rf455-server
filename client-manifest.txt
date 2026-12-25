@@ -962,7 +962,7 @@ a0db14d9b969f2de	Map/Sette/Sette.r3x	16384
 e512ac0aba346be5	Map/lobby/lobby.r3t	3689572
 dacae542296c4247	Map/lobby/lobbyLgt.r3t	1573268
 1812557174d491cc	R3Engine.ini	508
-e156d0ecb6d5baaf	RF_Online.bin	8766976
+adf1495459d42c05	RF_Online.bin	8766976
 356950f52e82a62e	SpriteImage/common/Map/Sette_Field.spr	262180
 43c2c21c3c937ee2	SpriteImage/common/item.spr	36090828
 6a9b67777d5ab54f	SpriteImage/en-gb/season_pass.spr	546028

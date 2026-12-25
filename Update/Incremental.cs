@@ -234,7 +234,7 @@ internal static partial class Program
                 throw new IOException("В базе игровых данных осталась незавершенная запись. Штатно остановите сервер перед обновлением.");
     }
 
-    private static void UpdateExisting(string target, ServerManifest manifest, string archiveSource, Action<string, int> report)
+    private static void UpdateExisting(string target, ServerManifest manifest, string archiveSource, Action<string, int> report, Action<Transfer> notify)
     {
         CheckStopped(target);
         var previous = ReadReceipt(target);
@@ -245,13 +245,13 @@ internal static partial class Program
         {
             if (NeedsFile(target, entry, previous)) changed.Add(entry);
             checkedFiles++;
-            if (checkedFiles % 100 == 0) report("Проверка файлов: " + checkedFiles + " / " + manifest.files.Length, checkedFiles * 15 / manifest.files.Length);
+            if (checkedFiles % 100 == 0) report("Проверено файлов  ·  " + checkedFiles + " / " + manifest.files.Length, checkedFiles * 100 / manifest.files.Length);
         }
         var removed = previous.Keys.Where(path => !names.Contains(path) && !Preserved(path) && File.Exists(SafePath(target, path))).ToList();
         if (changed.Count == 0 && removed.Count == 0)
         {
             WriteReceipt(target, manifest);
-            report("Обновлений нет. Скачано 0 файлов (0 байт).", 100);
+            report(notify == null ? "Обновлений нет. Скачано 0 файлов (0 байт)." : "Установлена последняя версия", 100);
             return;
         }
         // Publish the client manifest only after the actual client files have been replaced.
@@ -259,7 +259,7 @@ internal static partial class Program
         foreach (var entry in changed.Where(entry => ContentDatabase(entry.path))) CheckDatabaseJournal(SafePath(target, entry.path));
         long total = changed.Sum(entry => entry.compressed_size);
         long transferred = 0;
-        report(String.Format("Изменений: {0}. К загрузке: {1:N0} КБ", changed.Count, total / 1024.0), 15);
+        report("Подготовка загрузки  ·  " + Transfer.Format(total), 0);
         string stage = Path.Combine(target, ".rf455-update-" + Guid.NewGuid().ToString("N"));
         string backupRoot = Path.Combine(target, "backups", "update-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         var applied = new List<AppliedChange>();
@@ -267,17 +267,19 @@ internal static partial class Program
         try
         {
             var reader = new RangeReader(archiveSource, manifest.archive_size);
-            int downloaded = 0;
+            var transfer = new Transfer(changed.Count, total, notify);
             foreach (var entry in changed)
             {
                 string output = SafePath(stage, entry.path);
                 Directory.CreateDirectory(Path.GetDirectoryName(output));
-                reader.Fetch(entry, output, stage);
+                transfer.Begin(entry.path, entry.compressed_size);
+                reader.Fetch(entry, output, stage, transfer.Add);
+                transfer.Finish();
                 transferred += entry.compressed_size;
-                downloaded++;
-                report(String.Format("Скачано {0} / {1} файлов · {2:N0} КБ", downloaded, changed.Count, transferred / 1024.0),
+                if (notify == null) report("Скачано файлов: " + transfer.Completed + " / " + changed.Count + " · " + Transfer.Pair(transferred, total),
                     15 + (total == 0 ? 70 : (int)(transferred * 70 / total)));
             }
+            report("Устанавливаем обновление…", 100);
             CheckStopped(target);
             foreach (var entry in changed.Where(entry => ContentDatabase(entry.path))) CheckDatabaseJournal(SafePath(target, entry.path));
             // Remove retired package files and back them up locally before writing replacements.
@@ -305,7 +307,7 @@ internal static partial class Program
             throw;
         }
         finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
-        report(String.Format("Обновлено: {0}. Удалено: {1}. Скачано: {2:N0} байт.", changed.Count, removed.Count, transferred), 100);
+        report(String.Format("Готово. Обновлено файлов: {0}. Удалено: {1}.", changed.Count, removed.Count), 100);
     }
 
     private static void ApplyChange(string target, string backupRoot, string name, string replacement, List<AppliedChange> applied)
@@ -343,7 +345,7 @@ internal static partial class Program
             remote = Uri.TryCreate(source, UriKind.Absolute, out uri) && !uri.IsFile;
         }
 
-        public void Fetch(FileEntry entry, string output, string stage)
+        public void Fetch(FileEntry entry, string output, string stage, Action<int> received)
         {
             string compressed = Path.Combine(stage, ".range-" + Guid.NewGuid().ToString("N"));
             try
@@ -352,12 +354,12 @@ internal static partial class Program
                 {
                     if (entry.compressed_size != 0)
                     {
-                        if (remote) FetchRemote(entry, raw);
+                        if (remote) FetchRemote(entry, raw, received);
                         else using (var input = File.OpenRead(source))
                         {
                             if (input.Length != archiveSize) throw new InvalidDataException("Размер локального архива отличается от манифеста.");
                             input.Seek(entry.offset, SeekOrigin.Begin);
-                            CopyBytes(input, raw, entry.compressed_size);
+                            CopyBytes(input, raw, entry.compressed_size, false, received);
                         }
                     }
                 }
@@ -375,7 +377,7 @@ internal static partial class Program
             finally { if (File.Exists(compressed)) File.Delete(compressed); }
         }
 
-        private void FetchRemote(FileEntry entry, Stream destination)
+        private void FetchRemote(FileEntry entry, Stream destination, Action<int> received)
         {
             long end = entry.offset + entry.compressed_size - 1;
             string url = redirected ?? source;
@@ -415,7 +417,7 @@ internal static partial class Program
                     if (response.StatusCode != HttpStatusCode.PartialContent || response.Headers["Content-Range"] != expected || response.ContentLength != entry.compressed_size)
                         throw new InvalidDataException("GitHub не подтвердил частичную загрузку файла " + entry.path);
                     redirected = url;
-                    using (var input = response.GetResponseStream()) CopyBytes(input, destination, entry.compressed_size, true);
+                    using (var input = response.GetResponseStream()) CopyBytes(input, destination, entry.compressed_size, true, received);
                     return;
                 }
             }
@@ -423,7 +425,7 @@ internal static partial class Program
         }
     }
 
-    private static void CopyBytes(Stream input, Stream output, long size, bool requireEnd = false)
+    private static void CopyBytes(Stream input, Stream output, long size, bool requireEnd = false, Action<int> received = null)
     {
         byte[] buffer = new byte[128 * 1024];
         long remaining = size;
@@ -433,6 +435,7 @@ internal static partial class Program
             if (read == 0) throw new EndOfStreamException("Получен неполный файл.");
             output.Write(buffer, 0, read);
             remaining -= read;
+            if (received != null) received(read);
         }
         if (requireEnd && input.ReadByte() != -1) throw new InvalidDataException("Размер полученного файла отличается от манифеста.");
     }

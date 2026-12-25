@@ -15,8 +15,8 @@ using System.Reflection;
 [assembly: AssemblyDescription("RF Online 4.55 server installer and incremental updater")]
 [assembly: AssemblyCompany("SaltyBrain")]
 [assembly: AssemblyProduct("RF455 Server Update")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 internal static partial class Program
 {
@@ -105,7 +105,7 @@ internal static partial class Program
         throw new InvalidDataException("В GitHub Release отсутствует " + name);
     }
 
-    public static void Install(string folder, string source, Action<string, int> report, bool startServer = false)
+    public static void Install(string folder, string source, Action<string, int> report, bool startServer = false, Action<Transfer> notify = null)
     {
         string target = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         string parent = Path.GetDirectoryName(target);
@@ -120,7 +120,7 @@ internal static partial class Program
             if (!acquired) throw new IOException("Обновление этой папки уже выполняется.");
             try
             {
-                InstallCore(target, source, report);
+                InstallCore(target, source, report, notify);
                 DeployTools(target);
                 if (startServer) PrepareAndStart(target, report);
             }
@@ -128,7 +128,7 @@ internal static partial class Program
         }
     }
 
-    private static void InstallCore(string target, string source, Action<string, int> report)
+    private static void InstallCore(string target, string source, Action<string, int> report, Action<Transfer> notify)
     {
         Directory.CreateDirectory(target);
         report("Получение информации о выпуске...", 0);
@@ -163,7 +163,7 @@ internal static partial class Program
             manifest.files.Any(entry => File.Exists(SafePath(target, entry.path)));
         if (existing)
         {
-            UpdateExisting(target, manifest, archiveSource, report);
+            UpdateExisting(target, manifest, archiveSource, report, notify);
             return;
         }
         string stage = Path.Combine(target, ".rf455-install-" + Guid.NewGuid().ToString("N"));
@@ -176,10 +176,10 @@ internal static partial class Program
             {
                 if (uri.Scheme != Uri.UriSchemeHttps) throw new InvalidDataException("Требуется HTTPS.");
                 using (var response = Request(archiveSource).GetResponse())
-                using (var input = response.GetResponseStream()) Download(input, downloaded, descriptor, report);
+                using (var input = response.GetResponseStream()) Download(input, downloaded, descriptor, report, notify);
             }
-            else using (var input = File.OpenRead(archiveSource)) Download(input, downloaded, descriptor, report);
-            report("Проверка SHA-256...", 75);
+            else using (var input = File.OpenRead(archiveSource)) Download(input, downloaded, descriptor, report, notify);
+            report("Проверяем целостность архива…", 100);
             using (var hash = SHA256.Create())
             using (var file = File.OpenRead(downloaded))
             {
@@ -201,7 +201,7 @@ internal static partial class Program
 
     private static void InstallExtractedFiles(string target, string content, ServerManifest manifest, Action<string, int> report)
     {
-        report("Проверка распакованных файлов...", 95);
+        report("Проверяем распакованные файлы…", 100);
         foreach (var entry in manifest.files)
         {
             string source = SafePath(content, entry.path);
@@ -231,8 +231,10 @@ internal static partial class Program
         }
     }
 
-    private static void Download(Stream input, string output, Descriptor descriptor, Action<string, int> report)
+    private static void Download(Stream input, string output, Descriptor descriptor, Action<string, int> report, Action<Transfer> notify)
     {
+        var transfer = new Transfer(1, descriptor.size, notify);
+        transfer.Begin(ArchiveName, descriptor.size);
         byte[] buffer = new byte[1024 * 1024];
         long done = 0;
         int last = -1;
@@ -244,6 +246,8 @@ internal static partial class Program
                 done += read;
                 if (done > descriptor.size) throw new InvalidDataException("Размер скачанного пакета превышает ожидаемый.");
                 destination.Write(buffer, 0, read);
+                transfer.Add(read);
+                if (notify != null) continue;
                 int percent = (int)(done * 70 / descriptor.size);
                 if (last == percent) continue;
                 last = percent;
@@ -251,6 +255,7 @@ internal static partial class Program
             }
         }
         if (done != descriptor.size) throw new EndOfStreamException("Загрузка пакета прервана.");
+        transfer.Finish();
     }
 
     private static void Extract(string archive, string destination, Action<string, int> report)
@@ -272,45 +277,32 @@ internal static partial class Program
                     using (var to = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) from.CopyTo(to);
                 }
                 count++;
-                if (count % 50 == 0) report("Распаковка файлов сервера...", 80 + count * 19 / zip.Entries.Count);
+                if (count == 1 || count % 50 == 0 || count == zip.Entries.Count)
+                    report("Распаковано файлов  ·  " + count + " / " + zip.Entries.Count, count * 99 / zip.Entries.Count);
             }
         }
     }
 }
 
-internal sealed class Installer : Form
+internal sealed class Installer : UpdateWindow
 {
     private readonly string target;
     private readonly Button install;
-    private readonly ProgressBar progress;
-    private readonly Label status;
     private readonly BackgroundWorker worker = new BackgroundWorker();
 
-    public Installer(string folder)
+    public Installer(string folder) : base(folder, false)
     {
         target = folder;
-        Text = "RF Online 4.55 — установка и обновление сервера";
-        Font = new Font("Segoe UI", 10);
-        ClientSize = new Size(600, 240);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        StartPosition = FormStartPosition.CenterScreen;
-        var heading = new Label { Text = "RF Online 4.55 | Dragonborn", Font = new Font(Font, FontStyle.Bold), Location = new Point(20, 20), AutoSize = true };
-        var label = new Label { Text = "Папка сервера", Location = new Point(20, 62), AutoSize = true };
-        var folderPath = new TextBox { Location = new Point(20, 89), Width = 560, ReadOnly = true, Text = target };
-        progress = new ProgressBar { Location = new Point(20, 137), Size = new Size(560, 20) };
-        status = new Label { Location = new Point(20, 168), Size = new Size(560, 24), Text = "Проверка файлов в этой папке..." };
-        install = new Button { Location = new Point(402, 197), Size = new Size(178, 30), Text = "Проверить снова", Enabled = false };
-        Controls.AddRange(new Control[] { heading, label, folderPath, progress, status, install });
+        install = RetryButton();
         worker.WorkerReportsProgress = true;
-        worker.DoWork += delegate { Program.Install(target, Program.ReleaseApi, (s, n) => worker.ReportProgress(n, s)); };
-        worker.ProgressChanged += delegate(object sender, ProgressChangedEventArgs e) { progress.Value = e.ProgressPercentage; status.Text = (string)e.UserState; };
+        worker.DoWork += delegate { Program.Install(target, Program.ReleaseApi, (s, n) => worker.ReportProgress(n, s), false, t => worker.ReportProgress(0, t)); };
+        worker.ProgressChanged += panel.ShowProgress;
         worker.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs e)
         {
-            install.Enabled = true;
+            install.Visible = true;
             if (e.Error != null)
             {
-                status.Text = "Проверка прервана";
+                panel.Failure();
                 string message = e.Error.Message;
                 if (e.Error is WebException) message = "Не удалось проверить обновления на GitHub. Проверьте подключение к интернету.\n\n" + message;
                 MessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -323,9 +315,8 @@ internal sealed class Installer : Form
 
     private void BeginCheck()
     {
-        install.Enabled = false;
-        progress.Value = 0;
-        status.Text = "Проверка файлов в этой папке...";
+        install.Visible = false;
+        panel.ResetDisplay();
         worker.RunWorkerAsync();
     }
 }
