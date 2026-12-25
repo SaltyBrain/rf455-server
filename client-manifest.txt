@@ -887,12 +887,13 @@ cbf6eef9f4fce0ee	DataTable/ItemTimer.edf	44577
 d3c915489e6067f4	DataTable/Quest_2.edf	1525173
 ad0ea04b54585c65	DataTable/Quest_3.edf	1505541
 7ec34376e822faee	DataTable/Resource.edf	8604065
-b3879424416a8e29	DataTable/SkillForce.edf	1649373
+db0e2e1dba452127	DataTable/SkillForce.edf	1649373
 37766abb571ae286	DataTable/Store.edf	3311517
 e07df753b384214a	DataTable/Store_1.edf	3427773
 e07df753b384214a	DataTable/Store_2.edf	3427773
 7689d920e2e9e7c3	DataTable/Store_3.edf	3427773
-d5940b1a7fd2144e	DataTable/en-gb/NDSkillForce.edf	628105
+3c7101b9cd35e05f	DataTable/en-gb/NDItem.edf	7429378
+2f517fac4305bc3f	DataTable/en-gb/NDSkillForce.edf	628105
 72c13efe4fab6f5d	DataTable/en-gb/season_pass.ini	701
 6e3561bc87991c8f	DataTable/en-id/FG_CB.ini	42
 6e3561bc87991c8f	DataTable/ja-jp/FG_CB.ini	42
@@ -905,7 +906,7 @@ bd69865d8ec8353d	DataTable/ru-ru/KeyMap.dat	1993
 dc11467350ab4bb9	DataTable/ru-ru/MAPDATA.DAT	272083
 7f1a07e16f604ba0	DataTable/ru-ru/NDCharacter.edf	240449
 d665bc63c2c48fa4	DataTable/ru-ru/NDEventShip.edf	10707
-bdd4f494b50a7e13	DataTable/ru-ru/NDItem.edf	6420102
+2b2ee8eb0dd54e36	DataTable/ru-ru/NDItem.edf	6420254
 686ac56c88e6c00a	DataTable/ru-ru/NDItemCash.edf	4297
 f232a4c7564ae1e5	DataTable/ru-ru/NDItemCash_1.edf	4297
 17b70b45c9a8e627	DataTable/ru-ru/NDItemCash_10.edf	4297
@@ -923,7 +924,7 @@ abf0106f89171697	DataTable/ru-ru/NDLanguage.edf	294250
 499d535c0ae06903	DataTable/ru-ru/NDMsgEvent.edf	7977
 eea04dedcb7e593d	DataTable/ru-ru/NDMsgMonster.edf	70129
 edfd2dfcd08e3221	DataTable/ru-ru/NDQuest.edf	939180
-b09c09be61d901f6	DataTable/ru-ru/NDSkillForce.edf	799465
+17624bb54dd13706	DataTable/ru-ru/NDSkillForce.edf	799465
 a8b118fb87f09ead	DataTable/ru-ru/NDStore.edf	454459
 bf1b0726d6b32f9f	DataTable/ru-ru/UIHelp.edf	7984
 579d27414065e5aa	DataTable/ru-ru/WORLDMAPDATA.DAT	8220
@@ -931,7 +932,7 @@ c5973a5613be2b55	DataTable/ru-ru/season_pass.ini	701
 f72f91aaecab481c	DataTable/zh-tw/Hint.edf	6850
 7f1a07e16f604ba0	DataTable/zh-tw/NDCharacter.edf	240449
 d665bc63c2c48fa4	DataTable/zh-tw/NDEventShip.edf	10707
-b2ad70a4483428da	DataTable/zh-tw/NDItem.edf	6420053
+5c60616def69e45b	DataTable/zh-tw/NDItem.edf	6420205
 686ac56c88e6c00a	DataTable/zh-tw/NDItemCash.edf	4297
 f232a4c7564ae1e5	DataTable/zh-tw/NDItemCash_1.edf	4297
 f9ee8b445f9a9f07	DataTable/zh-tw/NDItemCollection.edf	205353
@@ -940,7 +941,7 @@ f9ee8b445f9a9f07	DataTable/zh-tw/NDItemCollection.edf	205353
 499d535c0ae06903	DataTable/zh-tw/NDMsgEvent.edf	7977
 eea04dedcb7e593d	DataTable/zh-tw/NDMsgMonster.edf	70129
 1c472ba60ac672df	DataTable/zh-tw/NDQuest.edf	939180
-bb7c8928a0703253	DataTable/zh-tw/NDSkillForce.edf	799465
+4f14652793ae3933	DataTable/zh-tw/NDSkillForce.edf	799465
 a8b118fb87f09ead	DataTable/zh-tw/NDStore.edf	454459
 bf1b0726d6b32f9f	DataTable/zh-tw/UIHelp.edf	7984
 1be2166613376fcd	Effect/MagicSptList.spt	656233
